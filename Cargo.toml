@@ -22,6 +22,3 @@ walrus = "0.23"
 wasm-bindgen-cli-support = { version = "=0.2.100" }
 wasm-bindgen-shared = { version = "=0.2.100" }
 
-[patch.crates-io]
-wasm-bindgen-cli-support = { git = "https://github.com/BenLocal/wasm-bindgen", branch = "wx" }
-wasm-bindgen-shared = { git = "https://github.com/BenLocal/wasm-bindgen", branch = "wx" }

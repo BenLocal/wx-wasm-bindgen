@@ -148,7 +148,8 @@ fn rmain(args: &Args) -> Result<(), Error> {
         };
     }
 
-    wx_adapter(&mut b, &args.target.as_deref().unwrap_or(""))?;
+    let target = args.target.as_deref().unwrap_or("");
+    wx_adapter(&mut b, target)?;
 
     let out_dir = match args.out_dir {
         Some(ref p) => p,
@@ -157,10 +158,17 @@ fn rmain(args: &Args) -> Result<(), Error> {
 
     b.generate(out_dir)?;
 
-    replace_wasm_names(out_dir)
+    replace_wasm_names(out_dir, target == "web")
 }
 
-fn replace_wasm_names(out_dir: &PathBuf) -> Result<(), Error> {
+// Emitted by wasm-bindgen-cli-support 0.2.100 in `__wbg_init` for the web target.
+const FETCH_MODULE: &str = "    if (typeof module_or_path === 'string' || (typeof Request === 'function' && module_or_path instanceof Request) || (typeof URL === 'function' && module_or_path instanceof URL)) {
+        module_or_path = fetch(module_or_path);
+    }
+";
+
+fn replace_wasm_names(out_dir: &PathBuf, omit_fetch_module: bool) -> Result<(), Error> {
+    let mut fetch_module_found = false;
     for entry in std::fs::read_dir(out_dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -168,22 +176,29 @@ fn replace_wasm_names(out_dir: &PathBuf) -> Result<(), Error> {
             if ext == "js" || ext == "ts" {
                 let mut content = String::new();
                 std::fs::File::open(&path)?.read_to_string(&mut content)?;
+                if omit_fetch_module && ext == "js" && content.contains(FETCH_MODULE) {
+                    // WeChat has no fetch, and WXWebAssembly.instantiate takes the wasm
+                    // file path directly, so pass `module_or_path` through untouched.
+                    content = content.replace(FETCH_MODULE, "");
+                    fetch_module_found = true;
+                }
                 let new_content = content.replace("WebAssembly", "WXWebAssembly");
                 std::fs::File::create(&path)?.write_all(new_content.as_bytes())?;
             }
         }
     }
+    if omit_fetch_module && !fetch_module_found {
+        bail!("fetch module not found in generated js, wasm-bindgen-cli-support output may have changed");
+    }
     Ok(())
 }
 
 fn wx_adapter(b: &mut Bindgen, target: &str) -> Result<(), Error> {
-    match target {
-        "web" => {
-            // WeChat does not support network features, and import.meta.url is invalid,
-            // so this functionality should be ignored by default under the web target.
-            b.omit_default_module_path(true).omit_fetch_module(true);
-        }
-        _ => {}
+    if target == "web" {
+        // WeChat does not support network features, and import.meta.url is invalid,
+        // so this functionality should be ignored by default under the web target.
+        // The fetch module is removed from the generated js in `replace_wasm_names`.
+        b.omit_default_module_path(true);
     }
 
     Ok(())
