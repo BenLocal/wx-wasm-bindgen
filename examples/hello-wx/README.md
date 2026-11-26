@@ -27,7 +27,7 @@ rustup target add wasm32-unknown-unknown
 
 - 小程序没有 `TextEncoder` / `TextDecoder`，`app.js` 里先装了 `utils/text-encoding.js` 这个 polyfill，否则 Rust 和 JS 之间传字符串会报错
 - `init` 的参数是代码包内的 wasm 路径，例如 `init({ module_or_path: '/pkg/hello_wx_bg.wasm' })`
-- `crate/Cargo.toml` 里的 `wasm-bindgen` 版本必须和 wx-wasm-bindgen 使用的 `wasm-bindgen-cli-support` 版本一致（当前是 `=0.2.100`）
+- `crate/Cargo.toml` 里的 `wasm-bindgen` 版本必须和 wx-wasm-bindgen 使用的 `wasm-bindgen-cli-support` 版本一致（当前是 `=0.2.130`）
 
 ## 模拟测试
 

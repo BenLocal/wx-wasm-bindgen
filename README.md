@@ -1,18 +1,18 @@
 # wx-wasm-bindgen
 
-基于[rustwasm/wasm-bindgen](https://github.com/rustwasm/wasm-bindgen)做了微信小程序兼容性改造，主要修改点如下：
+基于[wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen)做了微信小程序兼容性改造，主要修改点如下：
 
 1. 禁用网络下载 wasm 文件功能
 
-- 避免生成依赖网络的代码（如 import.meta.url 和 fetch wasm）。
+    - 避免生成依赖网络的代码（如 import.meta.url 和 fetch wasm）。
 
 2. 将`WebAssembly`替换为`WXWebAssembly`
 
-- 在`replace_wasm_names`函数中，遍历输出目录下所有 .js 和 .ts 文件，将文件内容中的 WebAssembly 字符串替换为 WXWebAssembly，以适配微信小程序的自定义全局对象。
+    - 在`replace_wasm_names`函数中，遍历输出目录下所有 .js 和 .ts 文件，将文件内容中的 WebAssembly 字符串替换为 WXWebAssembly，以适配微信小程序的自定义全局对象。
 
 ### 关联上游项目
 
-[rustwasm/wasm-bindgen](https://github.com/rustwasm/wasm-bindgen)
+[wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen)
 
 ### install
 
@@ -20,8 +20,17 @@
 cargo install --git https://github.com/BenLocal/wx-wasm-bindgen
 ```
 
-### install [wx-wasm-pack](https://github.com/BenLocal/wx-wasm-pack)
+### 版本对应
 
-```bash
-cargo install --git https://github.com/BenLocal/wx-wasm-pack
+wx-wasm-bindgen 固定使用 `wasm-bindgen-cli-support = "=0.2.130"`。wasm-bindgen 要求命令行工具和项目里 `wasm-bindgen` 库的版本完全一致，所以你的 wasm 项目需要在 `Cargo.toml` 里锁定同一版本：
+
+```toml
+[dependencies]
+wasm-bindgen = "=0.2.130"
 ```
+
+版本不一致时，wx-wasm-bindgen 会报 schema 版本不匹配的错误。
+
+### 示例
+
+[examples/hello-wx](examples/hello-wx) 是一个完整的微信小程序示例。
