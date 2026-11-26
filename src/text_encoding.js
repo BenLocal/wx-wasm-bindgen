@@ -64,4 +64,3 @@ const WXTextDecoder = typeof TextDecoder !== 'undefined' ? TextDecoder : class {
         return out;
     }
 };
-

@@ -216,6 +216,7 @@ fn polyfill_text_encoding(content: &str) -> String {
     let mut out = String::with_capacity(content.len() + TEXT_ENCODING_POLYFILL.len());
     out.push_str(&content[..line_start]);
     out.push_str(TEXT_ENCODING_POLYFILL);
+    out.push('\n');
     out.push_str(&content[line_start..]);
     out
 }
