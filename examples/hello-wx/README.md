@@ -26,6 +26,7 @@ rustup target add wasm32-unknown-unknown
 注意：
 
 - 小程序没有 `TextEncoder` / `TextDecoder`，wx-wasm-bindgen 会在生成的 `pkg/hello_wx.js` 里注入内置实现，小程序代码不需要再引入 polyfill
+- 开发者工具默认会「过滤无依赖文件」。`.wasm` 只以字符串路径出现在 JS 里，会被当成无依赖文件过滤掉，模拟器正常、真机报「没有发现wasm文件」。`project.config.json` 里已经关掉了 `ignoreUploadUnusedFiles` 和 `ignoreDevUnusedFiles`，并用 `packOptions.include` 包含了 `pkg/`。如果本地的 `project.private.config.json` 里 `ignoreDevUnusedFiles` 还是 `true`，它会覆盖前者，需要在开发者工具「详情 → 本地设置」里取消「过滤无依赖文件」（英文界面：Details → Local Settings → Ignore Dev Unused Files）
 - `init` 的参数是代码包内的 wasm 路径，例如 `init({ module_or_path: '/pkg/hello_wx_bg.wasm' })`
 - `crate/Cargo.toml` 里的 `wasm-bindgen` 版本必须和 wx-wasm-bindgen 使用的 `wasm-bindgen-cli-support` 版本一致（当前是 `=0.2.130`）
 

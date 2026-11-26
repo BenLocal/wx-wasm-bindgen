@@ -6,6 +6,17 @@
   "setting": {
     "es6": true,
     "enhance": true,
-    "minified": true
+    "minified": true,
+    "ignoreUploadUnusedFiles": false,
+    "ignoreDevUnusedFiles": false
+  },
+  "packOptions": {
+    "ignore": [],
+    "include": [
+      {
+        "type": "folder",
+        "value": "pkg"
+      }
+    ]
   }
 }
