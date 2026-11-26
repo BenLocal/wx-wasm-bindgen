@@ -10,6 +10,10 @@
 
     - 在`replace_wasm_names`函数中，遍历输出目录下所有 .js 和 .ts 文件，将文件内容中的 WebAssembly 字符串替换为 WXWebAssembly，以适配微信小程序的自定义全局对象。
 
+3. 内置`TextEncoder`/`TextDecoder`
+
+    - 微信小程序没有`TextEncoder`/`TextDecoder`，而 wasm-bindgen 生成的代码在 Rust 和 JS 之间传字符串时要用到它们。生成的 .js 文件里的`TextEncoder`/`TextDecoder`会被替换为`WXTextEncoder`/`WXTextDecoder`，并在首次使用前注入它们的定义（见`src/text_encoding.js`）：运行环境有原生实现时直接使用原生的，没有时使用内置的 UTF-8 实现。小程序里不需要再自己引入 polyfill。
+
 ### 关联上游项目
 
 [wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen)

@@ -182,6 +182,9 @@ fn replace_wasm_names(out_dir: &PathBuf, omit_fetch_module: bool) -> Result<(), 
                     content = content.replace(FETCH_MODULE, "");
                     fetch_module_found = true;
                 }
+                if ext == "js" {
+                    content = polyfill_text_encoding(&content);
+                }
                 let new_content = content.replace("WebAssembly", "WXWebAssembly");
                 std::fs::File::create(&path)?.write_all(new_content.as_bytes())?;
             }
@@ -193,6 +196,49 @@ fn replace_wasm_names(out_dir: &PathBuf, omit_fetch_module: bool) -> Result<(), 
     Ok(())
 }
 
+const TEXT_ENCODING_POLYFILL: &str = include_str!("text_encoding.js");
+
+/// Points the generated js at `WXTextEncoder`/`WXTextDecoder` and defines them right
+/// before their first use, so the polyfill stays in the same scope as the glue code
+/// (e.g. inside the IIFE of the no-modules target).
+fn polyfill_text_encoding(content: &str) -> String {
+    let content = replace_ident(content, "TextEncoder", "WXTextEncoder");
+    let content = replace_ident(&content, "TextDecoder", "WXTextDecoder");
+    let first_use = match [content.find("WXTextEncoder"), content.find("WXTextDecoder")]
+        .into_iter()
+        .flatten()
+        .min()
+    {
+        Some(i) => i,
+        None => return content,
+    };
+    let line_start = content[..first_use].rfind('\n').map_or(0, |i| i + 1);
+    let mut out = String::with_capacity(content.len() + TEXT_ENCODING_POLYFILL.len());
+    out.push_str(&content[..line_start]);
+    out.push_str(TEXT_ENCODING_POLYFILL);
+    out.push_str(&content[line_start..]);
+    out
+}
+
+/// Replaces `from` only where it appears as a whole identifier, leaving names such as
+/// `cachedTextDecoder` untouched.
+fn replace_ident(content: &str, from: &str, to: &str) -> String {
+    let is_ident = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$');
+    let mut out = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(i) = rest.find(from) {
+        out.push_str(&rest[..i]);
+        rest = &rest[i + from.len()..];
+        if is_ident(out.chars().next_back()) || is_ident(rest.chars().next()) {
+            out.push_str(from);
+        } else {
+            out.push_str(to);
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn wx_adapter(b: &mut Bindgen, target: &str) -> Result<(), Error> {
     if target == "web" {
         // WeChat does not support network features, and import.meta.url is invalid,
@@ -202,4 +248,38 @@ fn wx_adapter(b: &mut Bindgen, target: &str) -> Result<(), Error> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replace_ident_skips_longer_names() {
+        assert_eq!(
+            replace_ident(
+                "let cachedTextDecoder = new TextDecoder('utf-8'); TextDecoderX; (TextDecoder)",
+                "TextDecoder",
+                "WXTextDecoder"
+            ),
+            "let cachedTextDecoder = new WXTextDecoder('utf-8'); TextDecoderX; (WXTextDecoder)"
+        );
+    }
+
+    #[test]
+    fn polyfill_is_inserted_before_first_use() {
+        let js = "function f() {\n    return cachedTextEncoder.encode(a);\n}\nlet cachedTextDecoder = new TextDecoder('utf-8');\nconst cachedTextEncoder = new TextEncoder();\n";
+        let out = polyfill_text_encoding(js);
+        let polyfill_at = out.find(TEXT_ENCODING_POLYFILL).unwrap();
+        assert!(out[..polyfill_at].ends_with("}\n"));
+        assert!(out.contains("new WXTextDecoder('utf-8')"));
+        assert!(out.contains("new WXTextEncoder()"));
+        assert!(out.contains("cachedTextEncoder.encode(a)"));
+    }
+
+    #[test]
+    fn polyfill_is_skipped_without_text_encoding() {
+        let js = "export function add(a, b) { return a + b; }\n";
+        assert_eq!(polyfill_text_encoding(js), js);
+    }
 }

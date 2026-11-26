@@ -28,7 +28,7 @@ try {
     hasWXWebAssembly: typeof WXWebAssembly !== 'undefined',
     hasInstance: typeof WXWebAssembly !== 'undefined' && typeof WXWebAssembly.Instance === 'function',
     hasModule: typeof WXWebAssembly !== 'undefined' && typeof WXWebAssembly.Module === 'function',
-    nativeTextDecoder: typeof TextDecoder !== 'undefined' && !String(TextDecoder).includes('Utf8Decoder'),
+    nativeTextEncoding: typeof TextEncoder !== 'undefined' && typeof TextDecoder !== 'undefined',
     sdkVersion: wx.getSystemInfoSync().SDKVersion,
   }))
   console.log('environment:', env)
