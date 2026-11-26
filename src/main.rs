@@ -156,9 +156,75 @@ fn rmain(args: &Args) -> Result<(), Error> {
         None => bail!("the `--out-dir` argument is now required"),
     };
 
+    warn_unsupported_features(&std::fs::read(&args.input)?);
+
     b.generate(out_dir)?;
 
     replace_wasm_names(out_dir, target == "web")
+}
+
+/// Features beyond the WebAssembly MVP that WXWebAssembly on iOS is known to accept;
+/// this is what the `wasm32v1-none` target emits.
+const IOS_SUPPORTED_FEATURES: &[&str] = &["mutable-globals"];
+
+fn warn_unsupported_features(wasm: &[u8]) {
+    let unsupported: Vec<String> = target_features(wasm)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|f| !IOS_SUPPORTED_FEATURES.contains(&f.as_str()))
+        .collect();
+    if !unsupported.is_empty() {
+        eprintln!(
+            "warning: the input wasm uses features beyond the WebAssembly MVP ({}); \
+             WXWebAssembly on iOS fails to compile it with `CompileError: invalid wasm file`. \
+             Build it for the `wasm32v1-none` target instead.",
+            unsupported.join(", ")
+        );
+    }
+}
+
+/// Returns the features marked as used (`+`) in the `target_features` custom section,
+/// or `None` when the section is missing (e.g. stripped) or malformed.
+fn target_features(wasm: &[u8]) -> Option<Vec<String>> {
+    let mut rest = wasm.strip_prefix(b"\0asm")?.get(4..)?;
+    while let Some((&id, tail)) = rest.split_first() {
+        let (size, tail) = read_leb(tail)?;
+        let (section, tail) = tail.split_at_checked(size)?;
+        rest = tail;
+        if id != 0 {
+            continue;
+        }
+        let (name_len, section) = read_leb(section)?;
+        let (name, mut payload) = section.split_at_checked(name_len)?;
+        if name != b"target_features" {
+            continue;
+        }
+        let (count, tail) = read_leb(payload)?;
+        payload = tail;
+        let mut features = Vec::new();
+        for _ in 0..count {
+            let (&prefix, tail) = payload.split_first()?;
+            let (len, tail) = read_leb(tail)?;
+            let (feature, tail) = tail.split_at_checked(len)?;
+            payload = tail;
+            if prefix == b'+' {
+                features.push(String::from_utf8_lossy(feature).into_owned());
+            }
+        }
+        return Some(features);
+    }
+    None
+}
+
+fn read_leb(bytes: &[u8]) -> Option<(usize, &[u8])> {
+    let mut value = 0usize;
+    for (i, &b) in bytes.iter().enumerate().take(5) {
+        value |= usize::from(b & 0x7f) << (7 * i);
+        if b & 0x80 == 0 {
+            return Some((value, &bytes[i + 1..]));
+        }
+    }
+    None
 }
 
 // Emitted by wasm-bindgen-cli-support 0.2.100 in `__wbg_init` for the web target.
@@ -276,6 +342,47 @@ mod tests {
         assert!(out.contains("new WXTextDecoder('utf-8')"));
         assert!(out.contains("new WXTextEncoder()"));
         assert!(out.contains("cachedTextEncoder.encode(a)"));
+    }
+
+    fn custom_section(name: &str, payload: &[u8]) -> Vec<u8> {
+        let mut body = vec![name.len() as u8];
+        body.extend_from_slice(name.as_bytes());
+        body.extend_from_slice(payload);
+        let mut section = vec![0, body.len() as u8];
+        section.extend(body);
+        section
+    }
+
+    fn module(sections: &[Vec<u8>]) -> Vec<u8> {
+        let mut wasm = b"\0asm\x01\0\0\0".to_vec();
+        for section in sections {
+            wasm.extend_from_slice(section);
+        }
+        wasm
+    }
+
+    #[test]
+    fn target_features_lists_used_features() {
+        let features = custom_section(
+            "target_features",
+            b"\x03+\x0fmutable-globals+\x0freference-types-\x08sign-ext",
+        );
+        let wasm = module(&[vec![1, 1, 0], custom_section("producers", b"\0"), features]);
+        assert_eq!(
+            target_features(&wasm),
+            Some(vec![
+                "mutable-globals".to_string(),
+                "reference-types".to_string()
+            ])
+        );
+    }
+
+    #[test]
+    fn target_features_is_none_without_section_or_on_bad_input() {
+        assert_eq!(target_features(&module(&[vec![1, 1, 0]])), None);
+        assert_eq!(target_features(b"not wasm"), None);
+        let truncated = module(&[vec![0, 20, 15]]);
+        assert_eq!(target_features(&truncated), None);
     }
 
     #[test]

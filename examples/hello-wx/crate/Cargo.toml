@@ -9,6 +9,13 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # Must match the wasm-bindgen-cli-support version used by wx-wasm-bindgen.
-wasm-bindgen = "=0.2.130"
+# `std` is off because the crate is built for wasm32v1-none, see build.sh.
+wasm-bindgen = { version = "=0.2.130", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+dlmalloc = { version = "0.2", features = ["global"] }
+
+[profile.release]
+panic = "abort"
 
 [workspace]

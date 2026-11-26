@@ -8,12 +8,14 @@
 
 ## 构建
 
-需要 `wasm32-unknown-unknown` target：
+需要 `wasm32v1-none` target：
 
 ```bash
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32v1-none
 ./build.sh
 ```
+
+`build.sh` 用 `wasm32v1-none` 编译，因为 iOS 上的 `WXWebAssembly` 只支持 WebAssembly MVP，用 `wasm32-unknown-unknown` 编出来的 wasm 在 iOS 上会报 `CompileError: invalid wasm file`。这个 target 没有 `std`，所以 `crate/src/lib.rs` 是 `no_std` 的，并用 `dlmalloc` 作为全局分配器。
 
 生成的绑定输出到 `miniprogram/pkg/`。
 
@@ -38,7 +40,7 @@ node test/simulate.mjs full     # WXWebAssembly 提供 Instance / Module
 node test/simulate.mjs minimal  # WXWebAssembly 不提供 Instance / Module
 ```
 
-`minimal` 目前会失败：生成的代码里有 `instance instanceof WXWebAssembly.Instance`，`Instance` 不存在时这句会直接抛错。真实的 `WXWebAssembly` 有没有 `Instance` 还要在开发者工具里确认，`test/devtools.mjs` 会把它打印出来。
+`minimal` 会失败：生成的代码里有 `instance instanceof WXWebAssembly.Instance`，`Instance` 不存在时这句会直接抛错。在 iOS 26.6.1、微信 8.0.80、基础库 3.18.1 上实测，`WXWebAssembly` 提供了 `Instance` 和 `Module`，所以真机上不受影响。
 
 模拟环境里删掉了 `WebAssembly`、`fetch`、`TextEncoder`、`TextDecoder` 等全局对象，只保留一个 `WXWebAssembly`，它的 `instantiate` 只接受代码包路径。这个测试只验证生成的胶水代码逻辑，不能代替在开发者工具或真机上运行。
 
