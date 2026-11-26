@@ -250,6 +250,7 @@ fn replace_wasm_names(out_dir: &PathBuf, omit_fetch_module: bool) -> Result<(), 
                 }
                 if ext == "js" {
                     content = polyfill_text_encoding(&content);
+                    content = refresh_memory_views(&content);
                 }
                 let new_content = content.replace("WebAssembly", "WXWebAssembly");
                 std::fs::File::create(&path)?.write_all(new_content.as_bytes())?;
@@ -261,6 +262,41 @@ fn replace_wasm_names(out_dir: &PathBuf, omit_fetch_module: bool) -> Result<(), 
     }
     Ok(())
 }
+
+const DETACHED_CHECK: &str = ".byteLength === 0";
+
+/// Makes the cached typed-array views over wasm memory (`cachedUint8ArrayMemory0` and the
+/// like) rebuild whenever `wasm.memory.buffer` changes, not only when their buffer was
+/// detached. After `memory.grow`, WXWebAssembly on phones can leave the old ArrayBuffer
+/// attached, so a view checked by `byteLength === 0` keeps pointing at the old memory:
+/// arguments are written where wasm never reads them and results are read from stale bytes.
+/// The DataView cache gets the same check.
+fn refresh_memory_views(content: &str) -> String {
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut out = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(i) = rest.find(DETACHED_CHECK) {
+        let before = &rest[..i];
+        let start = before.rfind(|c: char| !is_ident(c)).map_or(0, |j| j + 1);
+        let name = &before[start..];
+        out.push_str(before);
+        if name.starts_with("cached") && name.ends_with("Memory0") {
+            out.push_str(".buffer !== wasm.memory.buffer");
+        } else {
+            out.push_str(DETACHED_CHECK);
+        }
+        rest = &rest[i + DETACHED_CHECK.len()..];
+    }
+    out.push_str(rest);
+    // The DataView cache only compares buffers where `ArrayBuffer#detached` is missing;
+    // engines that have it report the stale buffer as not detached, so compare always.
+    out.replace(
+        DATA_VIEW_CHECK,
+        "cachedDataViewMemory0.buffer !== wasm.memory.buffer",
+    )
+}
+
+const DATA_VIEW_CHECK: &str = "cachedDataViewMemory0.buffer.detached === true || (cachedDataViewMemory0.buffer.detached === undefined && cachedDataViewMemory0.buffer !== wasm.memory.buffer)";
 
 const TEXT_ENCODING_POLYFILL: &str = include_str!("text_encoding.js");
 
@@ -320,6 +356,24 @@ fn wx_adapter(b: &mut Bindgen, target: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_views_compare_buffers() {
+        let js = "    if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {\n    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {\n    if (other.byteLength === 0) {\n";
+        assert_eq!(
+            refresh_memory_views(js),
+            "    if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.buffer !== wasm.memory.buffer) {\n    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.buffer !== wasm.memory.buffer) {\n    if (other.byteLength === 0) {\n"
+        );
+    }
+
+    #[test]
+    fn data_view_compares_buffers() {
+        let js = format!("    if (cachedDataViewMemory0 === null || {DATA_VIEW_CHECK}) {{\n");
+        assert_eq!(
+            refresh_memory_views(&js),
+            "    if (cachedDataViewMemory0 === null || cachedDataViewMemory0.buffer !== wasm.memory.buffer) {\n"
+        );
+    }
 
     #[test]
     fn replace_ident_skips_longer_names() {
