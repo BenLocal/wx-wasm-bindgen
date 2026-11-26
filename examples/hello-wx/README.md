@@ -21,7 +21,7 @@ rustup target add wasm32-unknown-unknown
 
 1. 先执行 `./build.sh`
 2. 用微信开发者工具导入 `miniprogram/` 目录，AppID 可以用测试号
-3. 页面显示「wasm 加载成功」以及 `greet`、`add` 的结果即为正常
+3. 页面显示「wasm 加载成功」以及 `greet`、`add` 的结果即为正常；在输入框里输入名字，`greet` 的结果会跟着更新
 
 注意：
 

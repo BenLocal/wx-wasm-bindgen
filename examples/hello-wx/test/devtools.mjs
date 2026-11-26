@@ -40,6 +40,11 @@ try {
   assert.equal(data.greeting, '你好，微信小程序！来自 Rust 的问候')
   assert.equal(data.sum, 42)
 
+  const input = await page.$('input')
+  await input.input('Rust 🦀')
+  const afterInput = await waitForData(page, (d) => d.name === 'Rust 🦀', 5000)
+  assert.equal(afterInput.greeting, '你好，Rust 🦀！来自 Rust 的问候')
+
   const button = await page.$('button')
   await button.tap()
   await button.tap()

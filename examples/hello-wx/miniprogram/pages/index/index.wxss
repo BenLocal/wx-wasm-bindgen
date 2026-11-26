@@ -8,3 +8,9 @@
 .status {
   font-weight: bold;
 }
+
+.name-input {
+  padding: 16rpx 24rpx;
+  border: 1px solid #ccc;
+  border-radius: 8rpx;
+}

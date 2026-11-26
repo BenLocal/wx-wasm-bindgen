@@ -1,5 +1,6 @@
 <view class="container">
   <text class="status">{{status}}</text>
+  <input class="name-input" value="{{name}}" placeholder="输入名字" bindinput="onNameInput" />
   <text>greet: {{greeting}}</text>
   <text>add(40, 2) = {{sum}}</text>
   <button bindtap="onIncrement">Counter.increment() → {{count}}</button>

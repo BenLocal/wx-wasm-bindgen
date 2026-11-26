@@ -67,6 +67,12 @@ assert.equal(page.data.greeting, '你好，微信小程序！来自 Rust 的问�
 assert.equal(page.data.sum, 42)
 assert.deepEqual(instantiateCalls, ['/pkg/hello_wx_bg.wasm'])
 
+for (const name of ['Rust 🦀', '']) {
+  page.onNameInput({ detail: { value: name } })
+  assert.equal(page.data.name, name)
+  assert.equal(page.data.greeting, `你好，${name}！来自 Rust 的问候`)
+}
+
 page.onIncrement()
 page.onIncrement()
 assert.equal(page.data.count, 2)
