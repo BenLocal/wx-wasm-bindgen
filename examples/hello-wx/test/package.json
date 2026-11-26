@@ -1,0 +1,13 @@
+{
+  "name": "hello-wx-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "simulate": "node simulate.mjs full",
+    "simulate:minimal": "node simulate.mjs minimal",
+    "devtools": "node devtools.mjs"
+  },
+  "devDependencies": {
+    "miniprogram-automator": "^0.12.1"
+  }
+}

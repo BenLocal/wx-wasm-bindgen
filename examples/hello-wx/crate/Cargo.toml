@@ -1,0 +1,14 @@
+[package]
+name = "hello-wx"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Must match the wasm-bindgen-cli-support version used by wx-wasm-bindgen.
+wasm-bindgen = "=0.2.100"
+
+[workspace]
