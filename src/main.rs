@@ -1,7 +1,8 @@
-use anyhow::{bail, Error};
+use anyhow::{bail, Context as _, Error};
 use clap::Parser;
 use std::io::Write as _;
-use std::process;
+use std::path::Path;
+use std::process::{self, Command};
 use std::{io::Read as _, path::PathBuf};
 use wasm_bindgen_cli_support::{Bindgen, EncodeInto};
 
@@ -84,6 +85,17 @@ struct Args {
                 If a bundler is used, it needs to be set up accordingly."
     )]
     split_linked_modules: bool,
+    #[arg(
+        long,
+        help = "Don't lower features beyond the WebAssembly MVP with wasm-opt, which iOS needs"
+    )]
+    no_lower_mvp: bool,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "wasm-opt (from binaryen) used to lower the input to the MVP, defaults to `wasm-opt` on PATH"
+    )]
+    wasm_opt: Option<PathBuf>,
     input: PathBuf,
 }
 
@@ -156,31 +168,164 @@ fn rmain(args: &Args) -> Result<(), Error> {
         None => bail!("the `--out-dir` argument is now required"),
     };
 
-    warn_unsupported_features(&std::fs::read(&args.input)?);
+    let features = target_features(&std::fs::read(&args.input)?).unwrap_or_default();
+    let unsupported: Vec<&str> = features
+        .iter()
+        .map(String::as_str)
+        .filter(|f| !IOS_SUPPORTED_FEATURES.contains(f))
+        .collect();
+    let stem = args.input.file_stem().unwrap_or_default().to_string_lossy();
+    // wasm-bindgen ignores `out_name` for byte input and names the output after it instead.
+    let name = args.out_name.as_deref().unwrap_or(&stem);
+    let mut warned = false;
+    if !unsupported.is_empty() {
+        let reason = if args.no_lower_mvp {
+            "lowering is disabled by `--no-lower-mvp`".to_string()
+        } else {
+            let wasm_opt = args.wasm_opt.as_deref().unwrap_or(Path::new("wasm-opt"));
+            match lower_to_mvp(wasm_opt, &args.input, &features) {
+                Ok(lowered) => {
+                    b.input_bytes(name, lowered);
+                    eprintln!(
+                        "info: lowered {} to the WebAssembly MVP with wasm-opt for WXWebAssembly on iOS",
+                        unsupported.join(", ")
+                    );
+                    String::new()
+                }
+                Err(e) => format!("lowering it with wasm-opt failed: {e:#}"),
+            }
+        };
+        if !reason.is_empty() {
+            warned = true;
+            eprintln!(
+                "warning: the input wasm uses features beyond the WebAssembly MVP ({}) and {reason}; \
+                 WXWebAssembly on iOS fails to compile it with `CompileError: invalid wasm file`. \
+                 Install binaryen's wasm-opt, or build for the `wasm32v1-none` target.",
+                unsupported.join(", ")
+            );
+        }
+    }
 
     b.generate(out_dir)?;
+
+    if !warned {
+        warn_output_features(&out_dir.join(format!("{name}_bg.wasm")));
+    }
 
     replace_wasm_names(out_dir, target == "web")
 }
 
-/// Features beyond the WebAssembly MVP that WXWebAssembly on iOS is known to accept;
-/// this is what the `wasm32v1-none` target emits.
-const IOS_SUPPORTED_FEATURES: &[&str] = &["mutable-globals"];
-
-fn warn_unsupported_features(wasm: &[u8]) {
-    let unsupported: Vec<String> = target_features(wasm)
+/// Lowering can't undo what wasm-bindgen adds itself: when the `wasm-bindgen` crate was
+/// compiled with reference types (the default on wasm32-unknown-unknown), the output gets
+/// an externref table again. wasm-bindgen records that in the output's `target_features`.
+fn warn_output_features(output: &Path) {
+    let Ok(wasm) = std::fs::read(output) else {
+        return;
+    };
+    let unsupported: Vec<String> = target_features(&wasm)
         .unwrap_or_default()
         .into_iter()
         .filter(|f| !IOS_SUPPORTED_FEATURES.contains(&f.as_str()))
         .collect();
     if !unsupported.is_empty() {
         eprintln!(
-            "warning: the input wasm uses features beyond the WebAssembly MVP ({}); \
+            "warning: the generated wasm still uses features beyond the WebAssembly MVP ({}); \
              WXWebAssembly on iOS fails to compile it with `CompileError: invalid wasm file`. \
-             Build it for the `wasm32v1-none` target instead.",
+             Build the crate with `RUSTFLAGS=\"-C target-cpu=mvp -C target-feature=+mutable-globals\"` \
+             so that wasm-bindgen does not use reference types, or for the `wasm32v1-none` target.",
             unsupported.join(", ")
         );
     }
+}
+
+/// Features beyond the WebAssembly MVP that WXWebAssembly on iOS is known to accept;
+/// this is what the `wasm32v1-none` target emits.
+const IOS_SUPPORTED_FEATURES: &[&str] = &["mutable-globals"];
+
+/// binaryen's flag for a feature named as in the `target_features` section (LLVM's names).
+fn binaryen_feature_flag(feature: &str) -> Option<&'static str> {
+    Some(match feature {
+        "atomics" => "--enable-threads",
+        "bulk-memory" => "--enable-bulk-memory",
+        "bulk-memory-opt" => "--enable-bulk-memory-opt",
+        "call-indirect-overlong" => "--enable-call-indirect-overlong",
+        "exception-handling" => "--enable-exception-handling",
+        "extended-const" => "--enable-extended-const",
+        "fp16" => "--enable-fp16",
+        "gc" => "--enable-gc",
+        "memory64" => "--enable-memory64",
+        "multimemory" => "--enable-multimemory",
+        "multivalue" => "--enable-multivalue",
+        "mutable-globals" => "--enable-mutable-globals",
+        "nontrapping-fptoint" => "--enable-nontrapping-float-to-int",
+        "reference-types" => "--enable-reference-types",
+        "relaxed-simd" => "--enable-relaxed-simd",
+        "sign-ext" => "--enable-sign-ext",
+        "simd128" => "--enable-simd",
+        "tail-call" => "--enable-tail-call",
+        _ => return None,
+    })
+}
+
+/// Rewrites the input with wasm-opt so it only uses the MVP plus mutable-globals, and
+/// returns the new module. Stable Rust's prebuilt `std` uses bulk memory, sign extension
+/// and non-trapping float-to-int instructions even when the crate itself is built with
+/// `-C target-cpu=mvp`; those are lowered to MVP code. The `target_features` section is
+/// stripped so that wasm-bindgen does not turn on reference types (an externref table).
+/// Fails when anything else is left, e.g. SIMD.
+fn lower_to_mvp(wasm_opt: &Path, input: &Path, features: &[String]) -> Result<Vec<u8>, Error> {
+    let output = std::env::temp_dir().join(format!("wx-wasm-bindgen-{}.wasm", process::id()));
+    let result = (|| {
+        let mut lower = Command::new(wasm_opt);
+        lower
+            .arg(input)
+            .args(features.iter().filter_map(|f| binaryen_feature_flag(f)))
+            .args([
+                "--signext-lowering",
+                "--llvm-memory-copy-fill-lowering",
+                "--llvm-nontrapping-fptoint-lowering",
+                "--strip-target-features",
+                // Keep the name section, wasm-bindgen demangles from it.
+                "--debuginfo",
+                "-o",
+            ])
+            .arg(&output);
+        run_wasm_opt(lower)?;
+
+        // binaryen also enables whatever a `target_features` section lists, which would let
+        // anything pass; the section was stripped above, so only the flags here count.
+        let mut validate = Command::new(wasm_opt);
+        validate
+            .arg(&output)
+            .args(["--mvp-features", "--enable-mutable-globals", "--quiet"]);
+        run_wasm_opt(validate).context("the lowered module still uses features beyond the MVP")?;
+
+        Ok(std::fs::read(&output)?)
+    })();
+    let _ = std::fs::remove_file(&output);
+    result
+}
+
+fn run_wasm_opt(mut cmd: Command) -> Result<(), Error> {
+    let out = match cmd.output() {
+        Ok(out) => out,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            bail!("`{}` not found", cmd.get_program().to_string_lossy())
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        // Validation errors repeat for every offending instruction; the first few say enough.
+        let head: Vec<&str> = stderr.lines().take(5).collect();
+        bail!(
+            "`{:?}` exited with {}:\n{}",
+            cmd,
+            out.status,
+            head.join("\n")
+        );
+    }
+    Ok(())
 }
 
 /// Returns the features marked as used (`+`) in the `target_features` custom section,
@@ -437,6 +582,28 @@ mod tests {
         assert_eq!(target_features(b"not wasm"), None);
         let truncated = module(&[vec![0, 20, 15]]);
         assert_eq!(target_features(&truncated), None);
+    }
+
+    #[test]
+    fn binaryen_flags_follow_llvm_feature_names() {
+        assert_eq!(binaryen_feature_flag("simd128"), Some("--enable-simd"));
+        assert_eq!(binaryen_feature_flag("atomics"), Some("--enable-threads"));
+        assert_eq!(
+            binaryen_feature_flag("nontrapping-fptoint"),
+            Some("--enable-nontrapping-float-to-int")
+        );
+        assert_eq!(binaryen_feature_flag("no-such-feature"), None);
+    }
+
+    #[test]
+    fn lowering_reports_missing_wasm_opt() {
+        let err = lower_to_mvp(
+            Path::new("wx-wasm-bindgen-no-such-wasm-opt"),
+            Path::new("in.wasm"),
+            &["bulk-memory".to_string()],
+        )
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("not found"), "{err:#}");
     }
 
     #[test]
