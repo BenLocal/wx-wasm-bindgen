@@ -1,0 +1,29 @@
+<view class="container">
+  <text class="status">{{status}}</text>
+  <canvas type="2d" id="canvas" class="canvas" style="width: {{cssWidth}}px; height: {{cssHeight}}px"></canvas>
+  <view class="modes">
+    <button
+      wx:for="{{modes}}"
+      wx:key="key"
+      size="mini"
+      type="{{mode === item.key ? 'primary' : 'default'}}"
+      data-mode="{{item.key}}"
+      bindtap="onModeTap"
+    >{{item.label}}</button>
+  </view>
+  <view wx:if="{{mode === 'blur'}}" class="field">
+    <text>模糊次数（每次一个 5×5 高斯核）</text>
+    <slider min="1" max="10" value="{{passes}}" show-value bindchange="onPassesChange" />
+  </view>
+  <view wx:if="{{mode === 'canny'}}" class="field">
+    <text>低阈值</text>
+    <slider min="0" max="500" step="5" value="{{low}}" show-value bindchange="onLowChange" />
+    <text>高阈值</text>
+    <slider min="0" max="500" step="5" value="{{high}}" show-value bindchange="onHighChange" />
+  </view>
+  <text wx:if="{{mode !== 'original'}}">wasm 耗时：{{elapsed}} ms</text>
+  <view class="actions">
+    <button size="mini" bindtap="onChooseImage">选择图片</button>
+    <button size="mini" bindtap="onResetImage">测试图</button>
+  </view>
+</view>
