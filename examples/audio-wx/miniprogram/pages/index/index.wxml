@@ -1,0 +1,21 @@
+<view class="container">
+  <text class="status">{{status}}</text>
+  <canvas type="2d" id="wave" class="wave"></canvas>
+  <view wx:if="{{info}}" class="info">
+    <text>{{fileName}}</text>
+    <text>{{info.codec}} · {{info.sampleRate}} Hz · {{info.channels}} 声道 · {{info.duration}} 秒</text>
+    <text>wasm 解码耗时：{{decodeMs}} ms</text>
+  </view>
+  <checkbox-group class="effects" bindchange="onEffectsChange">
+    <label><checkbox value="normalized" checked="{{effects.normalized}}" />归一化</label>
+    <label><checkbox value="mono" checked="{{effects.mono}}" />转单声道</label>
+    <label><checkbox value="faded" checked="{{effects.faded}}" />淡入淡出</label>
+  </checkbox-group>
+  <text wx:if="{{processMs}}">wasm 处理并编码 WAV 耗时：{{processMs}} ms</text>
+  <view class="actions">
+    <button size="mini" bindtap="onPlayOriginal">播放原始</button>
+    <button size="mini" type="primary" bindtap="onPlayProcessed">处理并播放</button>
+    <button size="mini" bindtap="onStop">停止</button>
+  </view>
+  <button size="mini" bindtap="onChooseFile">从聊天记录选择音频</button>
+</view>

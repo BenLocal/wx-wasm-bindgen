@@ -42,8 +42,9 @@ wasm-bindgen = "=0.2.130"
 
 ### 示例
 
-三个示例都用 `wasm32-unknown-unknown` 构建，再降级到 MVP（见 [docs/ios.md](docs/ios.md) 的「办法二」），需要安装 binaryen：
+示例都用 `wasm32-unknown-unknown` 构建，再降级到 MVP（见 [docs/ios.md](docs/ios.md) 的「办法二」），需要安装 binaryen：
 
 - [examples/hello-wx](examples/hello-wx)：最小的微信小程序示例，字符串、数字和结构体
 - [examples/image-wx](examples/image-wx)：灰度、高斯模糊和 Canny 边缘检测，算法自己实现
 - [examples/opencv-wx](examples/opencv-wx)：同样的页面，改用纯 Rust 移植的 OpenCV（opencv-no-c）
+- [examples/audio-wx](examples/audio-wx)：用 symphonia 解码 MP3、AAC、FLAC、Vorbis、WAV，再做归一化、转单声道、淡入淡出并编码成 WAV 播放（仅作演示，实际业务请用微信原生解码）
