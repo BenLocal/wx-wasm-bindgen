@@ -1,0 +1,4 @@
+crate/target/
+miniprogram/pkg/
+test/node_modules/
+miniprogram/project.private.config.json

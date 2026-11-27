@@ -1,0 +1,32 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  padding: 48rpx;
+}
+
+.status {
+  font-weight: bold;
+}
+
+.canvas {
+  border: 1px solid #ccc;
+}
+
+.modes,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.modes button,
+.actions button {
+  margin: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
