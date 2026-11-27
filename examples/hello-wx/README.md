@@ -8,14 +8,14 @@
 
 ## 构建
 
-需要 `wasm32v1-none` target：
+需要 `wasm32-unknown-unknown` target 和 binaryen 的 `wasm-opt`（在 PATH 里）：
 
 ```bash
-rustup target add wasm32v1-none
+rustup target add wasm32-unknown-unknown
 ./build.sh
 ```
 
-`build.sh` 用 `wasm32v1-none` 编译，因为 iOS 上的 `WXWebAssembly` 只支持 WebAssembly MVP，用 `wasm32-unknown-unknown` 编出来的 wasm 在 iOS 上会报 `CompileError: invalid wasm file`。这个 target 没有 `std`，所以 `crate/src/lib.rs` 是 `no_std` 的，并用 `dlmalloc` 作为全局分配器。
+iOS 上的 `WXWebAssembly` 只支持 WebAssembly MVP，直接用 `wasm32-unknown-unknown` 编出来的 wasm 在 iOS 上会报 `CompileError: invalid wasm file`。`build.sh` 用 `RUSTFLAGS="-C target-cpu=mvp -C target-feature=+mutable-globals"` 编译，预编译的 `std` 里剩下的新指令由 wx-wasm-bindgen 调用 `wasm-opt` 降级，构建时会打印 `info: lowered ... to the WebAssembly MVP`。详见 [docs/ios.md](../../docs/ios.md) 的「办法二」。
 
 生成的绑定输出到 `miniprogram/pkg/`。
 
