@@ -35,65 +35,15 @@ wasm-bindgen = "=0.2.130"
 
 版本不一致时，wx-wasm-bindgen 会报 schema 版本不匹配的错误。
 
-### 真机运行
+### 文档
 
-#### iOS 只支持 WebAssembly MVP
-
-iOS 上的 `WXWebAssembly` 只能编译 WebAssembly MVP（外加 mutable-globals）的模块。`wasm32-unknown-unknown` 默认会开启 reference-types、multivalue、bulk-memory 等特性，wasm-bindgen 还会据此生成 externref 表，这样的 wasm 在 iOS 上会报 `CompileError: invalid wasm file`，而在开发者工具的模拟器上正常。
-
-需要改用 `wasm32v1-none` target 编译，它只使用 MVP 加 mutable-globals：
-
-```bash
-rustup target add wasm32v1-none
-cargo build --release --target wasm32v1-none
-```
-
-`wasm32v1-none` 没有 `std`，Rust 代码要写成 `no_std`：可以用 `alloc` 里的 `String`、`Vec`、`BTreeMap` 和 `format!`，但没有 `HashMap`、`println!` 等依赖 `std` 的内容，还要自己指定全局分配器和 panic handler。依赖里的 `wasm-bindgen` 要关掉默认的 `std` feature。下面只在 wasm32 上启用 `no_std`，这样在主机上 `cargo check` / `cargo test` 时仍然使用 std，不会和 std 的 panic handler 冲突：
-
-```toml
-[dependencies]
-wasm-bindgen = { version = "=0.2.130", default-features = false }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-dlmalloc = { version = "0.2", features = ["global"] }
-
-[profile.release]
-panic = "abort"
-```
-
-```rust
-#![cfg_attr(target_arch = "wasm32", no_std)]
-
-extern crate alloc;
-
-#[cfg(target_arch = "wasm32")]
-#[global_allocator]
-static ALLOC: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
-
-#[cfg(target_arch = "wasm32")]
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo) -> ! {
-    core::arch::wasm32::unreachable()
-}
-```
-
-输入的 wasm 用到 MVP 之外的特性时，wx-wasm-bindgen 会打印警告并列出这些特性。
-
-#### 关闭「过滤无依赖文件」
-
-微信开发者工具默认开启「过滤无依赖文件」。生成的 `.wasm` 只通过字符串路径传给 `WXWebAssembly.instantiate`，会被当成无依赖文件从代码包里去掉，表现为模拟器正常、真机报「没有发现wasm文件」。需要在 `project.config.json` 里关掉过滤：
-
-```json
-{
-  "setting": {
-    "ignoreUploadUnusedFiles": false,
-    "ignoreDevUnusedFiles": false
-  }
-}
-```
-
-`project.private.config.json` 里的同名设置会覆盖上面的配置，也可以直接在开发者工具「详情 → 本地设置」里取消「过滤无依赖文件」（英文界面：Details → Local Settings → Ignore Dev Unused Files）。
+- [iOS 上运行](docs/ios.md)：iOS 只支持 WebAssembly MVP 的原因和解决办法
+- [关闭「过滤无依赖文件」](docs/unused-files.md)：真机报「没有发现wasm文件」时的处理
 
 ### 示例
 
-[examples/hello-wx](examples/hello-wx) 是一个完整的微信小程序示例。
+三个示例都用 `wasm32-unknown-unknown` 构建，再降级到 MVP（见 [docs/ios.md](docs/ios.md) 的「办法二」），需要安装 binaryen：
+
+- [examples/hello-wx](examples/hello-wx)：最小的微信小程序示例，字符串、数字和结构体
+- [examples/image-wx](examples/image-wx)：灰度、高斯模糊和 Canny 边缘检测，算法自己实现
+- [examples/opencv-wx](examples/opencv-wx)：同样的页面，改用纯 Rust 移植的 OpenCV（opencv-no-c）
